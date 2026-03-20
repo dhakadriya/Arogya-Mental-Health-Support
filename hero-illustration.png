@@ -1,0 +1,62 @@
+<?php
+header('Content-Type: application/json');
+require_once '../config/db.php';
+require_once '../includes/Auth.php';
+require_once '../includes/functions.php';
+
+$auth = new Auth($conn);
+
+if (!$auth->isLoggedIn()) {
+    http_response_code(401);
+    echo json_encode(['error' => 'Unauthorized']);
+    exit();
+}
+
+$user_id = $_SESSION['user_id'];
+$method = $_SERVER['REQUEST_METHOD'];
+
+if ($method === 'GET') {
+    // Fetch mood history
+    $limit = isset($_GET['limit']) ? (int) $_GET['limit'] : 10;
+    $stmt = $conn->prepare("SELECT mood_score, note, created_at FROM mood_tracker WHERE user_id = ? ORDER BY created_at DESC LIMIT ?");
+    $stmt->bind_param("ii", $user_id, $limit);
+    $stmt->execute();
+    $result = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    echo json_encode(['status' => 'success', 'data' => $result]);
+    $stmt->close();
+
+} elseif ($method === 'POST') {
+    // Log new mood
+    $data = json_decode(file_get_contents('php://input'), true);
+
+    if (!isset($data['score'])) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Mood score is required']);
+        exit();
+    }
+
+    $score = (int) $data['score'];
+    $note = isset($data['note']) ? sanitize($conn, $data['note']) : '';
+
+    if ($score < 1 || $score > 5) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Score must be between 1 and 5']);
+        exit();
+    }
+
+    $stmt = $conn->prepare("INSERT INTO mood_tracker (user_id, mood_score, note) VALUES (?, ?, ?)");
+    $stmt->bind_param("iis", $user_id, $score, $note);
+
+    if ($stmt->execute()) {
+        echo json_encode(['status' => 'success', 'message' => 'Mood logged successfully']);
+    } else {
+        http_response_code(500);
+        echo json_encode(['error' => 'Database error']);
+    }
+    $stmt->close();
+
+} else {
+    http_response_code(405);
+    echo json_encode(['error' => 'Method not allowed']);
+}
+?>

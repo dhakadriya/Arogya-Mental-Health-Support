@@ -1,0 +1,45 @@
+<?php
+session_start();
+require_once '../config/db.php';
+require_once '../includes/functions.php';
+
+header('Content-Type: application/json');
+
+if (!isLoggedIn()) {
+    echo json_encode(['error' => 'Unauthorized']);
+    exit();
+}
+
+$action = $_POST['action'] ?? $_GET['action'] ?? '';
+
+if ($action === 'send') {
+    $sender_id = $_SESSION['user_id'];
+    $receiver_id = (int) $_POST['receiver_id'];
+    $message = sanitize($conn, $_POST['message']);
+
+    if (!empty($message)) {
+        $stmt = $conn->prepare("INSERT INTO chat_messages (sender_id, receiver_id, message) VALUES (?, ?, ?)");
+        $stmt->bind_param("iis", $sender_id, $receiver_id, $message);
+        if ($stmt->execute()) {
+            echo json_encode(['status' => 'success']);
+        } else {
+            echo json_encode(['status' => 'error']);
+        }
+        $stmt->close();
+    }
+} elseif ($action === 'fetch') {
+    $user1 = $_SESSION['user_id'];
+    $user2 = (int) $_GET['partner_id'];
+
+    $stmt = $conn->prepare("SELECT sender_id, message, created_at FROM chat_messages 
+                            WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?) 
+                            ORDER BY created_at ASC");
+    $stmt->bind_param("iiii", $user1, $user2, $user2, $user1);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $messages = $result->fetch_all(MYSQLI_ASSOC);
+
+    echo json_encode(['messages' => $messages, 'current_user' => $user1]);
+    $stmt->close();
+}
+?>

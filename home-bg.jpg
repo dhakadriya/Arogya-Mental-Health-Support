@@ -1,0 +1,84 @@
+<?php
+header('Content-Type: application/json');
+require_once '../config/db.php';
+require_once '../includes/Auth.php';
+require_once '../includes/functions.php';
+
+$auth = new Auth($conn);
+
+if (!$auth->isLoggedIn()) {
+    http_response_code(401);
+    echo json_encode(['error' => 'Unauthorized']);
+    exit();
+}
+
+$user_id = $_SESSION['user_id'];
+$method = $_SERVER['REQUEST_METHOD'];
+
+if ($method === 'GET') {
+    // Fetch results for a specific test type
+    $type = $_GET['type'] ?? 'phq9';
+    $table = '';
+
+    if ($type === 'phq9')
+        $table = 'phq9_results';
+    elseif ($type === 'gad7')
+        $table = 'gad7_results';
+    elseif ($type === 'ghq12')
+        $table = 'ghq12_results';
+    else {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid test type']);
+        exit();
+    }
+
+    $stmt = $conn->prepare("SELECT score, interpretation, created_at FROM $table WHERE user_id = ? ORDER BY created_at DESC");
+    $stmt->bind_param("i", $user_id);
+    $stmt->execute();
+    $result = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    echo json_encode(['status' => 'success', 'data' => $result]);
+    $stmt->close();
+
+} elseif ($method === 'POST') {
+    // Submit test result
+    $data = json_decode(file_get_contents('php://input'), true);
+
+    $type = $data['type'] ?? '';
+    $score = $data['score'] ?? null;
+    $interpretation = $data['interpretation'] ?? '';
+
+    if (!$type || $score === null) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Type and score are required']);
+        exit();
+    }
+
+    $table = '';
+    if ($type === 'phq9')
+        $table = 'phq9_results';
+    elseif ($type === 'gad7')
+        $table = 'gad7_results';
+    elseif ($type === 'ghq12')
+        $table = 'ghq12_results';
+    else {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid test type']);
+        exit();
+    }
+
+    $stmt = $conn->prepare("INSERT INTO $table (user_id, score, interpretation) VALUES (?, ?, ?)");
+    $stmt->bind_param("iis", $user_id, $score, $interpretation);
+
+    if ($stmt->execute()) {
+        echo json_encode(['status' => 'success', 'message' => 'Result saved successfully']);
+    } else {
+        http_response_code(500);
+        echo json_encode(['error' => 'Database error']);
+    }
+    $stmt->close();
+
+} else {
+    http_response_code(405);
+    echo json_encode(['error' => 'Method not allowed']);
+}
+?>

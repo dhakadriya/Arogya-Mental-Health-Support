@@ -1,0 +1,19 @@
+# Environment and Database Configuration
+.env
+config/db.php
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# PHP specific
+composer.lock
+vendor/
+
+# Temporary files
+*.tmp
+*.log
